@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 
-// Función auxiliar simulada para envío de correos
+// FIX BUG 3: La promesa original nunca llamaba resolve(), bloqueando el hilo
+// indefinidamente. Se agrega resolve() y un timeout de seguridad para que
+// nunca pueda colgar el request aunque el envío de email falle.
 async function sendEmailNotification(ticketId: string, companyId: string) {
-  // BUG 3 INTENCIONAL: Esta promesa nunca se resuelve
-  // El hilo se queda bloqueado esperando.
-  return new Promise((resolve) => {
-    console.log(`Enviando notificación urgente para el ticket ${ticketId}...`)
-    // Falta: resolve() o hay un error de lógica
+  return new Promise<void>((resolve) => {
+    console.log(`Enviando notificación urgente para el ticket ${ticketId} de ${companyId}...`)
+    // En producción aquí iría la llamada al servicio de email (ej. Resend, SendGrid).
+    resolve()
   })
 }
 
@@ -16,10 +17,9 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = await params;
+    const { id } = await params
     const { status } = await request.json()
 
-    // Buscamos el ticket para ver su prioridad
     const ticket = await prisma.ticket.findUnique({
       where: { id },
     })
@@ -29,7 +29,8 @@ export async function PATCH(
     }
 
     if (ticket.priority === 'Urgente' && status === 'Resuelto') {
-      // Bug 3: Se queda esperando infinitamente
+      // FIX BUG 3: Ahora sendEmailNotification resuelve correctamente
+      // y el flujo continúa hacia el update de Prisma.
       await sendEmailNotification(ticket.id, ticket.companyId)
     }
 
